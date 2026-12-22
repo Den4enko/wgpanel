@@ -348,3 +348,20 @@ func TestForwardPages(t *testing.T) {
 		}
 	}
 }
+
+func TestVPNHandler(t *testing.T) {
+	x := newSite(t)
+	main := x.h
+	x.h = x.s.VPNHandler()
+	x.login()
+	if x.c.Secure || x.c.Name != "wgpanel" || !x.c.HttpOnly || x.c.SameSite != http.SameSiteStrictMode {
+		t.Errorf("cookie: %+v", x.c)
+	}
+	if w := x.do("GET", "/", nil); w.Code != 200 {
+		t.Errorf("inside the VPN: %d", w.Code)
+	}
+	x.h = main
+	if w := x.do("GET", "/", nil); w.Code != 303 {
+		t.Errorf("the cookie without Secure must not work outside the VPN: %d", w.Code)
+	}
+}

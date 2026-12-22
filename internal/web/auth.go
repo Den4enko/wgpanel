@@ -17,7 +17,10 @@ const (
 	// The __Host- prefix makes the browser accept the cookie only with Secure,
 	// Path=/ and no Domain, so a neighbouring subdomain cannot replace it.
 	cookieName = "__Host-wgpanel"
-	sessionTTL = 7 * 24 * time.Hour
+	// Inside the VPN the panel is opened over plain HTTP, where browsers refuse
+	// Secure cookies and that prefix. WireGuard already encrypts the traffic.
+	vpnCookieName = "wgpanel"
+	sessionTTL    = 7 * 24 * time.Hour
 
 	maxFailures = 5
 	failWindow  = 15 * time.Minute
@@ -53,7 +56,7 @@ func newAuth(passwordFile string) *auth {
 }
 
 func (a *auth) valid(r *http.Request) bool {
-	c, err := r.Cookie(cookieName)
+	c, err := r.Cookie(cookieFor(r))
 	if err != nil {
 		return false
 	}
@@ -107,17 +110,17 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request, hash []byte, passwo
 	delete(a.failures, client)
 	a.sessions[sha256.Sum256([]byte(token))] = session{now.Add(sessionTTL), hash}
 	a.mu.Unlock()
-	setCookie(w, token, int(sessionTTL.Seconds()))
+	setCookie(w, r, token, int(sessionTTL.Seconds()))
 	return loginOK
 }
 
 func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(cookieName); err == nil {
+	if c, err := r.Cookie(cookieFor(r)); err == nil {
 		a.mu.Lock()
 		delete(a.sessions, sha256.Sum256([]byte(c.Value)))
 		a.mu.Unlock()
 	}
-	setCookie(w, "", -1)
+	setCookie(w, r, "", -1)
 }
 
 func (a *auth) purge(now time.Time) {
@@ -135,9 +138,21 @@ func (a *auth) purge(now time.Time) {
 	}
 }
 
-func setCookie(w http.ResponseWriter, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: value, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+type vpnKey struct{}
+
+func fromVPN(r *http.Request) bool { return r.Context().Value(vpnKey{}) != nil }
+
+func cookieFor(r *http.Request) string {
+	if fromVPN(r) {
+		return vpnCookieName
+	}
+	return cookieName
+}
+
+func setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	//nolint:gosec // without Secure only inside the VPN, see vpnCookieName
+	http.SetCookie(w, &http.Cookie{Name: cookieFor(r), Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: !fromVPN(r), SameSite: http.SameSiteStrictMode})
 }
 
 // clientNet decides whose attempts are counted. The panel only sees the proxy's

@@ -37,6 +37,9 @@ HTTPS reverse proxy that sets `X-Forwarded-For`, or use an SSH tunnel:
 ssh -N -L 51821:127.0.0.1:51821 user@server   # then open http://localhost:51821
 ```
 
+To open it from devices in the VPN at `http://10.8.0.1:51821`, set `LISTEN_VPN=true`. Every device in
+the VPN can then see the login page, so choose a strong password.
+
 ### Forwarding
 
 To reach other devices, networks behind them or the internet through the VPN, the host has to
@@ -67,6 +70,7 @@ visitor's. Ports used by the server itself, such as SSH, cannot be forwarded.
 |---|---|---|
 | `DATA_DIR` | `/data` | State and password hash |
 | `LISTEN` | `127.0.0.1:51821` | Address of the panel |
+| `LISTEN_VPN` | `false` | `true` also serves the panel to devices in the VPN |
 | `WG_ADDRESS` | `10.8.0.1/24` | Server address and VPN subnet, first run only |
 | `WG_PORT` | `51820` | UDP port, first run only |
 | `WG_MTU` | `1420` | Interface MTU, first run only |

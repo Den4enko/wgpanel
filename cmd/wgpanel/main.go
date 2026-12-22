@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"github.com/Den4enko/wgpanel/internal/panel"
@@ -42,6 +43,7 @@ const (
 Environment variables:
   DATA_DIR     data directory (/data)
   LISTEN       address of the web panel (127.0.0.1:51821)
+  LISTEN_VPN   true: also serve the panel to devices in the VPN (false)
 
 First run only, afterwards the values come from state.json:
   WG_ADDRESS   server address and VPN mask (10.8.0.1/24)
@@ -114,16 +116,19 @@ func serve(statePath, passwordPath string, kernel wg.Kernel) error {
 		return fmt.Errorf("web panel: %w", err)
 	}
 	ui := web.New(p, passwordPath, slog.Default())
-	srv := &http.Server{
-		Handler:           ui.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       time.Minute,
-		MaxHeaderBytes:    16 << 10,
+	servers := []*http.Server{newServer(ui.Handler())}
+	failed := make(chan error, 2)
+	go func() { failed <- servers[0].Serve(listener) }()
+	if env("LISTEN_VPN", "false") == "true" {
+		// Not fatal: the panel can still be reached at the main address.
+		if l, err := listenVPN(ctx, state.Server.Address.Addr(), listener); err != nil {
+			slog.Error("the panel is not available inside the VPN", "err", err)
+		} else {
+			servers = append(servers, newServer(ui.VPNHandler()))
+			go func() { failed <- servers[1].Serve(l) }()
+			slog.Info("panel available inside the VPN", "url", "http://"+l.Addr().String())
+		}
 	}
-	failed := make(chan error, 1)
-	go func() { failed <- srv.Serve(listener) }()
 	slog.Info("ready", "iface", ifaceName, "changes", len(res.Applied), "peers", len(state.Peers), "listen", listener.Addr())
 
 	tick := time.NewTicker(time.Minute)
@@ -142,9 +147,40 @@ func serve(statePath, passwordPath string, kernel wg.Kernel) error {
 			slog.Info("shutting down, wg0 keeps working")
 			timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			return srv.Shutdown(timeout)
+			for _, srv := range servers {
+				err = errors.Join(err, srv.Shutdown(timeout))
+			}
+			return err
 		}
 	}
+}
+
+func newServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 << 10,
+	}
+}
+
+// listenVPN opens the port of the main listener on the server's VPN address. The
+// socket is bound to the interface as well: by address alone, Linux would also
+// accept packets for it that arrive from the internet side.
+func listenVPN(ctx context.Context, addr netip.Addr, main net.Listener) (net.Listener, error) {
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
+		var err error
+		if ctlErr := c.Control(func(fd uintptr) {
+			err = unix.BindToDevice(int(fd), ifaceName)
+		}); ctlErr != nil {
+			return ctlErr
+		}
+		return err
+	}}
+	port := uint16(main.Addr().(*net.TCPAddr).Port) //nolint:gosec // a port always fits
+	return lc.Listen(ctx, "tcp4", netip.AddrPortFrom(addr, port).String())
 }
 
 // healthcheck asks the running panel. The image has no shell or curl, so the

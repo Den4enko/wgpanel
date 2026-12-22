@@ -16,6 +16,8 @@ NoNewPrivileges=true
 ReadOnly=true
 Volume=/var/lib/wgpanel:/data:Z
 Environment=LISTEN=127.0.0.1:51821
+# Uncomment to open the panel from devices in the VPN: http://10.8.0.1:51821
+#Environment=LISTEN_VPN=true
 Environment=GOMEMLIMIT=24MiB
 # The service counts as started once the panel is healthy. If a new image does not
 # get there, podman auto-update goes back to the previous one.

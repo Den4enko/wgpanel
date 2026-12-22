@@ -5,6 +5,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -71,6 +72,15 @@ func (s *Server) Handler() http.Handler {
 	// CrossOriginProtection from the standard library guards against CSRF: the
 	// browser reports the site a request came from in Sec-Fetch-Site and Origin.
 	return secureHeaders(http.NewCrossOriginProtection().Handler(mux))
+}
+
+// VPNHandler is Handler for a listener that only accepts connections from inside
+// the VPN. It must not be used for any other: the cookie is not marked Secure.
+func (s *Server) VPNHandler() http.Handler {
+	next := s.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), vpnKey{}, true)))
+	})
 }
 
 func secureHeaders(next http.Handler) http.Handler {

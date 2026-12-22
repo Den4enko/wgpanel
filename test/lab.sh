@@ -39,7 +39,7 @@ up() {
 	podman run -d --name $P-$n --security-opt label=disable --cap-add=NET_ADMIN \
 		--sysctl net.ipv4.conf.all.src_valid_mark=1 "$@" >/dev/null
 }
-up vps --network $P-inet:ip=172.30.1.2 --network $P-web:ip=172.30.3.2 --tmpfs /data -e WG_ENDPOINT=172.30.1.2 \
+up vps --network $P-inet:ip=172.30.1.2 --network $P-web:ip=172.30.3.2 --tmpfs /data -e WG_ENDPOINT=172.30.1.2 -e LISTEN_VPN=true \
 	--sysctl net.ipv4.ip_forward=1 --sysctl net.ipv6.conf.all.forwarding=1 \
 	-v "$PWD/bin/wgpanel:/wgpanel:ro" -v "$PWD/deploy/host.nft:/host.nft:ro" $IMG /wgpanel serve
 # unmask: network sysctls are writable in LXC, but Podman masks them.
@@ -105,6 +105,18 @@ check "forwarding: ports of the server are protected" 422 \
 RULE=$(post / | sed -n 's/.*id="rule-edit-\([A-Z0-9]*\)".*/\1/p' | tail -1)
 post "/forwards/$RULE/enabled" -d enabled=false >/dev/null
 check "forwarding: disabling a rule cuts open connections" "" "$(udp)"
+
+on phone curl -s -m 4 -o /dev/null -c /tmp/jar -d password=lab-password http://10.8.0.1:51821/login || true
+check "panel: a VPN device can log in" 200 "$(on phone curl -s -m 4 -o /dev/null -w '%{http_code}' -b /tmp/jar http://10.8.0.1:51821/ || true)"
+on visitor ip route add 10.8.0.1 via 172.30.1.2
+# Without the firewall: it must be the socket that refuses. Port 82 shows that the
+# packets do get to the VPN address.
+on vps nft delete table inet wgpanel_host
+on vps httpd -p 10.8.0.1:82 -h /www
+check "panel: control, the VPN address is routed from outside" 172.30.1.5 "$(get visitor http://10.8.0.1:82/cgi-bin/ip)"
+check "panel: closed from outside, even at the VPN address" unreachable "$(get visitor http://10.8.0.1:51821/login 1)"
+check "panel: closed at the public address" unreachable "$(get visitor http://172.30.1.2:51821/login 1)"
+on vps nft -f /host.nft
 
 ID=$(post / | sed -n 's/.*id="edit-\([A-Z0-9]*\)".*/\1/p' | head -1)
 post "/peers/$ID/enabled" -d enabled=false >/dev/null
