@@ -160,7 +160,9 @@ func (f *fakeKernel) Snapshot() (Snapshot, error) { return f.snap, nil }
 func (f *fakeKernel) Apply(a Action) error        { return f.fail(a) }
 func (f *fakeKernel) DeleteLink() error           { f.deleted = true; return nil }
 
-func (f *fakeKernel) Stats() (map[wgtypes.Key]Stats, error) { return nil, nil }
+func (f *fakeKernel) Forwarding() bool                        { return true }
+func (f *fakeKernel) Listening(store.Proto) ([]uint16, error) { return nil, nil }
+func (f *fakeKernel) Stats() (map[wgtypes.Key]Stats, error)   { return nil, nil }
 
 func TestReconcileErrors(t *testing.T) {
 	boom := errors.New("boom")

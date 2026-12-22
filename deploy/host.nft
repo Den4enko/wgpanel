@@ -27,6 +27,8 @@ table inet wgpanel_host {
 		ct state established,related accept
 		iifname "wg0" accept
 		iifname "podman*" oifname "wg0" accept
+		# Ports forwarded in the panel.
+		oifname "wg0" ct status dnat accept
 		oifname "wg0" drop
 	}
 

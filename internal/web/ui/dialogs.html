@@ -50,7 +50,7 @@
 {{define "delete"}}
 <form hx-post="/peers/{{.Peer.ID}}/delete" hx-target="#main" hx-disabled-elt="find [type=submit]">
   <h2 id="dialog-title">Delete “{{.Peer.Name}}”?</h2>
-  <p>The device loses access to the VPN immediately{{if .Peer.Subnets}}, and the networks {{prefixes .Peer.Subnets}} become unreachable for the others{{end}}. It can only come back with a new config.</p>
+  <p>The device loses access to the VPN immediately{{if .Peer.Subnets}}, and the networks {{prefixes .Peer.Subnets}} become unreachable for the others{{end}}.{{with .View.ForwardsTo .Peer}} Port forwarding rules will be deleted too: {{join . ", "}}.{{end}} It can only come back with a new config.</p>
   <div class="actions end"><button class="btn text" type="button" data-close autofocus>Cancel</button><button class="btn danger" type="submit">Delete</button></div>
 </form>
 {{end}}
@@ -93,4 +93,39 @@ PostDown = nft delete table ip wgpanel
   <button class="btn filled big" type="button" data-close>I have saved it</button>
 </div>
 <main id="main" hx-swap-oob="innerHTML">{{template "main" .View}}</main>
+{{end}}
+
+{{define "forward"}}
+<form hx-post="{{.Action}}" hx-target="#dialog" hx-disabled-elt="find [type=submit]">
+  <h2 id="dialog-title">{{if .Rule.ID}}Edit “{{.Rule.Name}}”{{else}}Forward a port{{end}}</h2>
+  <label class="field"><span>Name</span><input name="name" value="{{.Name}}" placeholder="Minecraft" maxlength="64" required{{if not .Rule.ID}} autofocus{{end}} autocomplete="off"></label>
+  <fieldset class="inline"><legend>Protocol</legend>
+    <label class="radio"><input type="radio" name="proto" value="tcp"{{if eq .Proto "tcp"}} checked{{end}}><span>TCP</span></label>
+    <label class="radio"><input type="radio" name="proto" value="udp"{{if eq .Proto "udp"}} checked{{end}}><span>UDP</span></label>
+    <label class="radio"><input type="radio" name="proto" value="both"{{if eq .Proto "both"}} checked{{end}}><span>Both</span></label>
+  </fieldset>
+  <label class="field"><span>Public port</span><input name="port" value="{{.Port}}" placeholder="25565" required autocomplete="off" spellcheck="false">
+    <small>One port or a range such as 27000-27050. It has to be open at your hosting provider too</small></label>
+  <fieldset class="target">
+    <label class="field"><span>Send to</span><select name="target" required>
+      {{$target := .Target}}{{range .View.Peers}}<option value="{{.Address}}"{{if eq $target .Address.String}} selected{{end}}>{{.Name}} ({{.Address}})</option>{{end}}
+      {{if .View.HasNetworks}}<option value="custom"{{if eq .Target "custom"}} selected{{end}}>Another address in a home network…</option>{{end}}
+    </select></label>
+    <label class="field custom"><span>Address in the home network</span>
+      <input name="address" value="{{.Address}}" placeholder="192.168.2.10" autocomplete="off" spellcheck="false" inputmode="decimal">
+      <small>In {{range .View.Peers}}{{if .Subnets}}{{prefixes .Subnets}} behind {{.Name}}. {{end}}{{end}}</small></label>
+  </fieldset>
+  <label class="field"><span>Port on the device</span><input name="target_port" value="{{.TargetPort}}" placeholder="Same as the public port" autocomplete="off" inputmode="numeric"></label>
+  <p class="hint">IPv4 only. The device sees the address of the VPN server or gateway instead of the visitor's.</p>
+  {{template "error" .}}
+  <div class="actions end"><button class="btn text" type="button" data-close>Cancel</button><button class="btn filled" type="submit">{{if .Rule.ID}}Save{{else}}Forward{{end}}</button></div>
+</form>
+{{end}}
+
+{{define "forward-delete"}}
+<form hx-post="/forwards/{{.Rule.ID}}/delete" hx-target="#main" hx-disabled-elt="find [type=submit]">
+  <h2 id="dialog-title">Delete “{{.Rule.Name}}”?</h2>
+  <p>{{.Rule.ProtoLabel}} port {{.Rule.Ports}} will be closed, and open connections through it will be cut.</p>
+  <div class="actions end"><button class="btn text" type="button" data-close autofocus>Cancel</button><button class="btn danger" type="submit">Delete</button></div>
+</form>
 {{end}}

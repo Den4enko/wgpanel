@@ -27,6 +27,8 @@ type fakeKernel struct{ err error }
 
 func (*fakeKernel) Snapshot() (wg.Snapshot, error)             { return wg.Snapshot{}, nil }
 func (*fakeKernel) Apply(wg.Action) error                      { return nil }
+func (*fakeKernel) Forwarding() bool                           { return true }
+func (*fakeKernel) Listening(store.Proto) ([]uint16, error)    { return []uint16{22}, nil }
 func (*fakeKernel) DeleteLink() error                          { return nil }
 func (k *fakeKernel) Stats() (map[wgtypes.Key]wg.Stats, error) { return nil, k.err }
 
@@ -294,5 +296,55 @@ func TestHealthz(t *testing.T) {
 	w := x.do("GET", "/healthz", nil)
 	if w.Code != 503 || strings.Contains(w.Body.String(), "secret") {
 		t.Errorf("unhealthy: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestForwardPages(t *testing.T) {
+	x := newSite(t)
+	if w := x.do("POST", "/forwards", nil); w.Code != 303 {
+		t.Fatalf("without a login: %d", w.Code)
+	}
+	x.login()
+	x.do("POST", "/peers", url.Values{"name": {"home"}, "subnets": {"192.168.2.0/24"}})
+	rule := func(kv ...string) url.Values {
+		v := url.Values{"name": {"<b>web"}, "proto": {"tcp"}, "port": {"80"}, "target": {"10.8.0.2"}}
+		for i := 0; i < len(kv); i += 2 {
+			v.Set(kv[i], kv[i+1])
+		}
+		return v
+	}
+	var id string
+	for _, st := range []struct {
+		method, path string
+		form         url.Values
+		code         int
+		want         string
+	}{
+		{"GET", "/forwards/new", nil, 200, "home (10.8.0.2)"},
+		{"POST", "/forwards", rule("port", "abc"), 422, "is not a number"},
+		{"POST", "/forwards", rule("port", "70000"), 422, "is not a number"},
+		{"POST", "/forwards", rule("port", "90-80"), 422, "greater than the first"},
+		{"POST", "/forwards", rule("port", "22"), 422, "already used by a program"},
+		{"POST", "/forwards", rule("target", "custom", "address", "8.8.8.8"), 422, "neither a device"},
+		{"POST", "/forwards", rule("target", "custom", "address", "x"), 422, "not a valid address"},
+		{"POST", "/forwards", rule("target", ""), 422, "choose a device"},
+		{"POST", "/forwards", rule("target", "custom", "address", "192.168.2.5", "target_port", "8080"), 200, "192.168.2.5:8080"},
+		{"GET", "/forwards/ID/edit", nil, 200, `value="192.168.2.5"`},
+		{"POST", "/forwards/ID/edit", rule("port", "8000-8010", "proto", "both"), 200, "TCP &#43; UDP 8000-8010"},
+		{"POST", "/forwards/ID/enabled", url.Values{"enabled": {"false"}}, 200, "Disabled"},
+		{"GET", "/forwards/ID/delete", nil, 200, "will be closed"},
+		{"GET", "/forwards/ID/other", nil, 404, ""},
+		{"POST", "/forwards/ID/delete", nil, 200, "Open a port of the server"},
+		{"POST", "/forwards/ID/delete", nil, 404, "no longer exists"},
+	} {
+		if id == "" {
+			if v := x.s.panel.View(time.Now()).Forwards; len(v) > 0 {
+				id = v[0].ID
+			}
+		}
+		w := x.do(st.method, strings.Replace(st.path, "ID", id, 1), st.form)
+		if w.Code != st.code || !strings.Contains(w.Body.String(), st.want) || strings.Contains(w.Body.String(), "<b>web") {
+			t.Errorf("%s %s %v: %d, want %d and %q\n%s", st.method, st.path, st.form, w.Code, st.code, st.want, w.Body)
+		}
 	}
 }

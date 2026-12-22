@@ -29,6 +29,7 @@ type Config struct {
 	Addresses  []netip.Prefix
 	Peers      []Peer
 	Routes     []netip.Prefix // networks behind peers
+	Forwards   []Forward
 }
 
 // Snapshot is what the interface looks like in the kernel.
@@ -42,6 +43,7 @@ type Snapshot struct {
 	Addresses   []netip.Prefix
 	Peers       []Peer
 	Routes      []netip.Prefix // only those created by the panel
+	Forwards    []Forward
 }
 
 type Peer struct {
@@ -63,6 +65,7 @@ func FromState(s *store.State) Config {
 		ListenPort: s.Server.ListenPort,
 		MTU:        s.Server.MTU,
 		Addresses:  []netip.Prefix{s.Server.Address},
+		Forwards:   forwards(s),
 	}
 	// The interface only needs IPv6 if at least one peer has it enabled.
 	if slices.ContainsFunc(s.Peers, func(p store.Peer) bool { return p.Address6.IsValid() }) {
@@ -231,7 +234,7 @@ func Diff(want Config, have Snapshot) ([]Action, error) {
 			acts = append(acts, AddRoute{r})
 		}
 	}
-	return acts, nil
+	return append(acts, diffForwards(want.Forwards, have.Forwards)...), nil
 }
 
 func sorted(ps []netip.Prefix) []netip.Prefix {

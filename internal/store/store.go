@@ -29,6 +29,8 @@ type State struct {
 	Version int    `json:"version"`
 	Server  Server `json:"server"`
 	Peers   []Peer `json:"peers"`
+	// Forwards are the public ports passed on to devices.
+	Forwards []Forward `json:"forwards,omitempty"`
 }
 
 type Server struct {
@@ -225,7 +227,10 @@ func (s *State) Validate() error {
 		}
 		subnets = append(subnets, p.Subnets...)
 	}
-	return ipam.CheckSubnets(srv.Address, subnets)
+	if err := ipam.CheckSubnets(srv.Address, subnets); err != nil {
+		return err
+	}
+	return s.validateForwards()
 }
 
 func validAddress6(p netip.Prefix) bool {

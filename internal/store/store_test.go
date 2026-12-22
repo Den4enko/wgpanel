@@ -151,3 +151,40 @@ func TestSecretIsNotPrinted(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateForwards(t *testing.T) {
+	good := Forward{ID: "a", Name: "web", Proto: TCP, Port: 80, Enabled: true}
+	for name, tt := range map[string]struct {
+		edit func(*Forward)
+		ok   bool
+	}{
+		"device":                {func(*Forward) {}, true},
+		"network behind a peer": {func(f *Forward) { f.Target = netip.MustParseAddr("192.168.1.9") }, true},
+		"other address":         {func(f *Forward) { f.Target = netip.MustParseAddr("1.1.1.1") }, false},
+		"the server":            {func(f *Forward) { f.Target = netip.MustParseAddr("10.8.0.1") }, false},
+		"no address":            {func(f *Forward) { f.Target = netip.Addr{} }, false},
+		"no port":               {func(f *Forward) { f.Port = 0 }, false},
+		"range":                 {func(f *Forward) { f.PortEnd = 90 }, true},
+		"reversed range":        {func(f *Forward) { f.PortEnd = 79 }, false},
+		"range with a new port": {func(f *Forward) { f.PortEnd, f.TargetPort = 90, 8080 }, false},
+		"protocol":              {func(f *Forward) { f.Proto = "icmp" }, false},
+		"WireGuard port, tcp":   {func(f *Forward) { f.Port = 51820 }, true},
+		"WireGuard port, udp":   {func(f *Forward) { f.Proto, f.Port, f.PortEnd = Both, 51000, 52000 }, false},
+		"taken port":            {func(f *Forward) { f.Port = 443 }, false},
+		"inside a taken range":  {func(f *Forward) { f.Port, f.PortEnd, f.Proto = 400, 500, Both }, false},
+		"same port, udp":        {func(f *Forward) { f.Port, f.Proto = 443, UDP }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := sample(t)
+			s.Peers[0].Subnets = []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+			s.Peers[1].Subnets = nil
+			f := good
+			f.Target = s.Peers[1].Address
+			tt.edit(&f)
+			s.Forwards = []Forward{{ID: "b", Name: "taken", Proto: TCP, Port: 443, Target: s.Peers[0].Address}, f}
+			if err := s.Validate(); (err == nil) != tt.ok {
+				t.Fatalf("error = %v, want ok = %v", err, tt.ok)
+			}
+		})
+	}
+}

@@ -13,6 +13,8 @@ const onlineWindow = 3 * time.Minute
 type View struct {
 	Server      ServerView
 	Peers       []PeerView
+	Forwards    []ForwardView
+	NotRouting  bool // there are forwards, but the host does not pass packets on
 	Online      int
 	Rx, Tx      int64
 	Warnings    []error
@@ -52,7 +54,9 @@ func (p *Panel) View(now time.Time) View {
 			Subnet: srv.Address.Masked(), PublicKey: srv.PrivateKey.Reveal().PublicKey().String()},
 		Warnings:    p.warnings,
 		KernelError: err,
+		Forwards:    forwardViews(p.state),
 	}
+	v.NotRouting = len(v.Forwards) > 0 && !p.kernel.Forwarding()
 	for i := range p.state.Peers {
 		q := &p.state.Peers[i]
 		st := stats[q.PublicKey.Key] // zero values for a disabled peer

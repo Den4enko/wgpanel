@@ -23,6 +23,7 @@
 {{if .Peers}}
 <h2>Devices</h2>
 <ul class="peers">{{range .Peers}}{{template "peer" .}}{{end}}</ul>
+{{template "forwards" .}}
 <button class="fab" type="button" id="add" hx-get="/peers/new" hx-target="#dialog"><svg aria-hidden="true"><use href="#i-add"/></svg>Add</button>
 {{else}}
 <section class="empty">
@@ -82,3 +83,33 @@
 {{range .Peers}}<span class="status" id="icon-{{.ID}}" aria-hidden="true" hx-swap-oob="true">{{template "peer-icon" .}}</span>
 <span class="meta" id="meta-{{.ID}}" hx-swap-oob="true">{{template "peer-meta" .}}</span>
 {{end}}{{end}}
+
+{{define "forwards"}}
+<h2>Port forwarding</h2>
+{{if .NotRouting}}<p class="notice bad">The server does not pass packets on, so forwarded ports will not work. Set net.ipv4.ip_forward=1 on the host.</p>{{end}}
+{{if .Forwards}}<ul class="peers">{{range .Forwards}}
+<li class="peer rule" id="rule-{{.ID}}">
+  <div class="row">
+    <button class="head" type="button" id="rule-head-{{.ID}}" aria-expanded="false" aria-controls="rule-body-{{.ID}}">
+      <span class="status" aria-hidden="true"><svg class="{{if and .Enabled .DeviceActive}}st-on{{else}}st-off{{end}}"><use href="#i-forward"/></svg></span>
+      <span class="title"><strong>{{.Name}}</strong> <span class="mono">{{.ProtoLabel}} {{.Ports}}</span></span>
+      <span class="meta">{{if not .Enabled}}<span class="state">Disabled</span>{{else if not .DeviceActive}}<span class="state">Device disabled</span>{{end}}<span>→ {{if .Behind}}<span class="mono">{{.To}}</span> behind {{.Device}}{{else}}{{.Device}}{{if .TargetPort}}, port {{.TargetPort}}{{end}}{{end}}</span></span>
+      <svg class="more" aria-hidden="true"><use href="#i-more"/></svg>
+    </button>
+    <button class="switch" type="button" role="switch" id="rule-switch-{{.ID}}" aria-checked="{{.Enabled}}" aria-label="Enable {{.Name}}"
+      hx-post="/forwards/{{.ID}}/enabled" hx-vals='{"enabled":"{{not .Enabled}}"}' hx-target="#main" hx-disabled-elt="this"></button>
+  </div>
+  <div class="body" id="rule-body-{{.ID}}"><div>
+    <dl class="details">
+      <dt>Public address</dt><dd class="mono">{{with $.Server.Endpoint}}{{.}}:{{end}}{{.Ports}} ({{.ProtoLabel}})</dd>
+      <dt>Goes to</dt><dd class="mono">{{.To}}</dd>
+    </dl>
+    <div class="actions">
+      <button class="btn tonal" type="button" id="rule-edit-{{.ID}}" hx-get="/forwards/{{.ID}}/edit" hx-target="#dialog">Edit</button>
+      <button class="btn danger" type="button" id="rule-delete-{{.ID}}" hx-get="/forwards/{{.ID}}/delete" hx-target="#dialog">Delete</button>
+    </div>
+  </div></div>
+</li>{{end}}</ul>
+{{else}}<p class="hint">Open a port of the server to the internet and send it to a device or to an address in your home network.</p>{{end}}
+<button class="btn tonal add-rule" type="button" id="add-rule" hx-get="/forwards/new" hx-target="#dialog">Forward a port</button>
+{{end}}

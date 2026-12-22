@@ -149,6 +149,10 @@ h2:focus { outline: none; }
 .switch[aria-checked=true]::after { left: 26px; width: 24px; height: 24px; background: var(--on-primary); }
 .switch:active::after { width: 28px; }
 
+.hint + .add-rule, .peers + .add-rule { margin-top: 12px; }
+#main > .hint { margin: 0 8px; }
+.notice + .peers { margin-top: 12px; }
+
 .empty { text-align: center; padding: 56px 16px; display: grid; gap: 12px; justify-items: center; }
 .empty svg { width: 96px; height: 96px; color: var(--primary-container); }
 .empty .btn { max-width: 320px; margin-top: 12px; }
@@ -166,12 +170,16 @@ form, .config { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
 .bar form { display: block; }
 .field { display: grid; gap: 4px; }
 .field > span, legend { font-weight: 600; font-size: .875rem; }
-input:not([type=radio], [type=checkbox]) {
+input:not([type=radio], [type=checkbox]), select {
   width: 100%; min-height: 56px; padding: 0 16px; border-radius: var(--r-field);
   border: 1px solid var(--outline); background: var(--surface);
 }
+select { font: inherit; color: inherit; }
 input::placeholder { color: var(--on-surface-variant); opacity: 1; }
 fieldset { border: 0; padding: 0; min-width: 0; }
+.inline { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.inline legend { padding: 0; }
+.target { display: grid; gap: 16px; }
 .radio { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
 .radio input { width: 20px; height: 20px; accent-color: var(--primary); flex: none; margin: 0; }
 .radio small { display: block; }

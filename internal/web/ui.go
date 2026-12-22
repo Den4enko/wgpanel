@@ -43,7 +43,7 @@ func (l *templates) get() (*template.Template, error) {
 	if l.t == nil {
 		t, err := template.New("").Funcs(template.FuncMap{
 			"bytes": formatBytes, "ago": formatAgo, "asset": assetURL,
-			"addrs": panel.Join[netip.Addr], "prefixes": panel.Join[netip.Prefix],
+			"addrs": panel.Join[netip.Addr], "join": strings.Join, "prefixes": panel.Join[netip.Prefix],
 		}).ParseFS(files, "ui/*.html")
 		if err != nil {
 			return nil, err

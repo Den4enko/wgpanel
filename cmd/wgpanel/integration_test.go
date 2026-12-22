@@ -626,3 +626,47 @@ func TestForeignRoute(t *testing.T) {
 		t.Errorf("the foreign route was changed: %v", routes)
 	}
 }
+
+// TestForwardRules checks that port forwarding rules survive a restart unchanged
+// and leave no trace after they are removed.
+func TestForwardRules(t *testing.T) {
+	h := newHost(t)
+	p := h.start()
+	p.stop(t, syscall.SIGTERM)
+	phone, _ := newPeer(t, "phone", "10.8.0.2")
+	h.edit(func(s *store.State) {
+		s.Peers = []store.Peer{phone}
+		s.Forwards = []store.Forward{
+			{ID: "a", Name: "web", Proto: store.Both, Port: 80, Target: phone.Address, TargetPort: 8080, Enabled: true},
+			{ID: "b", Name: "game", Proto: store.UDP, Port: 1000, PortEnd: 1010, Target: phone.Address, Enabled: true},
+		}
+	})
+	p = h.start()
+	p.stop(t, syscall.SIGTERM)
+	if s := h.snapshot(); len(s.Forwards) != 3 {
+		t.Fatalf("want 3 rules: %v\n%s", s.Forwards, p.log)
+	}
+	p = h.start()
+	p.stop(t, syscall.SIGTERM)
+	if !strings.Contains(p.log.String(), "changes=0") {
+		t.Errorf("a second run changed something:\n%s", p.log)
+	}
+
+	h.edit(func(s *store.State) { s.Peers[0].Enabled = false })
+	p = h.start()
+	p.stop(t, syscall.SIGTERM)
+	if s := h.snapshot(); len(s.Forwards) != 0 {
+		t.Errorf("rules to a disabled peer are still there: %v", s.Forwards)
+	}
+
+	h.edit(func(s *store.State) { s.Peers[0].Enabled = true })
+	p = h.start()
+	p.stop(t, syscall.SIGTERM)
+	must(t, h.k.DeleteLink()) // teardown removes the rules even without wg0
+	if out, err := exec.Command(binary, "teardown").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if s := h.snapshot(); len(s.Forwards) != 0 {
+		t.Errorf("teardown left rules behind: %v", s.Forwards)
+	}
+}

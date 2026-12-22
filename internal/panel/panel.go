@@ -159,6 +159,11 @@ func (p *Panel) MarkUpdated(id string) error {
 
 func (p *Panel) Delete(id string) error {
 	return p.update(func(s *store.State) error {
+		// Rules leading to the device or to a network behind it go away with it.
+		s.Forwards = slices.DeleteFunc(s.Forwards, func(f store.Forward) bool {
+			owner := s.Owner(f.Target)
+			return owner != nil && owner.ID == id
+		})
 		n := len(s.Peers)
 		s.Peers = slices.DeleteFunc(s.Peers, func(q store.Peer) bool { return q.ID == id })
 		if len(s.Peers) == n {
@@ -195,13 +200,18 @@ func (p *Panel) updatePeer(id string, f func(*store.State, *store.Peer)) error {
 // for example if the port is in use, the previous state is restored: with a bad
 // file the panel would not come up after a reboot.
 func (p *Panel) update(f func(*store.State) error) error {
+	return p.updateStrict(f, nil)
+}
+
+// updateStrict also undoes the change if it leads to a warning of the given kind.
+func (p *Panel) updateStrict(f func(*store.State) error, fatal error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	next := *p.state
-	// Copy the peer slice itself. Nested slices need no copy: they are never
+	// Copy the slices themselves. Nested slices need no copy: they are never
 	// modified in place, only replaced as a whole.
-	next.Peers = slices.Clone(p.state.Peers)
+	next.Peers, next.Forwards = slices.Clone(p.state.Peers), slices.Clone(p.state.Forwards)
 	if err := f(&next); err != nil {
 		return err
 	}
@@ -209,6 +219,11 @@ func (p *Panel) update(f func(*store.State) error) error {
 		return err
 	}
 	res, err := wg.Reconcile(p.kernel, wg.FromState(&next))
+	for _, w := range res.Warnings {
+		if err == nil && fatal != nil && errors.Is(w, fatal) {
+			err = w
+		}
+	}
 	if err != nil {
 		_, undoErr := wg.Reconcile(p.kernel, wg.FromState(p.state))
 		return errors.Join(fmt.Errorf("change rolled back: %w", err), store.Save(p.path, p.state), undoErr)

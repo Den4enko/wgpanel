@@ -24,6 +24,8 @@ type fakeKernel struct {
 }
 
 func (f *fakeKernel) Snapshot() (wg.Snapshot, error)           { return wg.Snapshot{}, nil }
+func (f *fakeKernel) Forwarding() bool                         { return true }
+func (f *fakeKernel) Listening(store.Proto) ([]uint16, error)  { return []uint16{5355, 22}, nil }
 func (f *fakeKernel) DeleteLink() error                        { return nil }
 func (f *fakeKernel) Stats() (map[wgtypes.Key]wg.Stats, error) { return f.peers, nil }
 func (f *fakeKernel) Apply(a wg.Action) error {

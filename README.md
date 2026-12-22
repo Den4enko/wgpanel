@@ -12,6 +12,7 @@ A small web panel for WireGuard: one static Go binary, about 10 MB of RAM.
 - **The VPN does not depend on the panel.** WireGuard runs in the kernel; restarting or updating the panel does not drop connections.
 - **Client private keys are never stored.** The config and QR code are shown once.
 - **Networks behind a device**, for example your home LAN through a gateway. Routes are managed for you.
+- **Port forwarding**, like on a router: open a public port and send it to a device or into your home LAN.
 - **Split tunnel or all traffic** per device, with optional IPv6 inside the VPN.
 - **Minimal privileges:** only `NET_ADMIN`, a read-only container, no shell in the image.
 
@@ -20,7 +21,8 @@ A small web panel for WireGuard: one static Go binary, about 10 MB of RAM.
 You need a Linux host with rootful Podman and the `wireguard` kernel module. Run as root:
 
 ```sh
-echo wireguard > /etc/modules-load.d/wireguard.conf && modprobe wireguard
+printf '%s\n' wireguard nft_fib_ipv4 nft_nat nft_masq nf_conntrack_netlink > /etc/modules-load.d/wgpanel.conf
+systemctl restart systemd-modules-load
 install -d -m 0700 /var/lib/wgpanel
 curl -fsSL -o /etc/containers/systemd/wgpanel.container \
   https://raw.githubusercontent.com/Den4enko/wgpanel/main/deploy/wgpanel.container
@@ -49,6 +51,16 @@ Internet access also needs NAT. [`deploy/host.nft`](deploy/host.nft) is an examp
 and a firewall. Its `input` chain only allows the listed ports, so check your SSH port before
 loading it.
 
+### Port forwarding
+
+The panel keeps its rules in an nftables table of its own, `wgpanel_forward`, and touches no other.
+Forwarding has to be on (see above), and the port has to be open in your provider's firewall. If the
+host has a firewall too, it has to let forwarded connections through, as `deploy/host.nft` does with
+`ct status dnat accept`.
+
+Only IPv4 is supported. Devices see the address of the VPN server or gateway instead of the
+visitor's. Ports used by the server itself, such as SSH, cannot be forwarded.
+
 ## Configuration
 
 | Variable | Default | |
@@ -60,7 +72,7 @@ loading it.
 | `WG_MTU` | `1420` | Interface MTU, first run only |
 | `WG_ENDPOINT` | | Public address of the server, first run only |
 
-`wgpanel teardown` removes the interface and keeps the state file.
+`wgpanel teardown` removes the interface and port forwarding and keeps the state file.
 
 To install updates automatically, run `systemctl enable --now podman-auto-update.timer`. If a new
 version does not become healthy, Podman goes back to the previous one.

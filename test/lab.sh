@@ -15,7 +15,7 @@ P=wgpanel-lab
 IMG=localhost/$P
 
 cleanup() {
-	podman rm -f -t 0 $P-vps $P-lxc $P-phone $P-site $P-service >/dev/null 2>&1 || true
+	podman rm -f -t 0 $P-vps $P-lxc $P-phone $P-visitor $P-site $P-service >/dev/null 2>&1 || true
 	podman network rm $P-inet $P-home $P-web >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -23,7 +23,7 @@ cleanup
 
 podman build -q -t $IMG - >/dev/null <<'F'
 FROM docker.io/library/alpine
-RUN apk add --no-cache wireguard-tools nftables iproute2 curl busybox-extras
+RUN apk add --no-cache wireguard-tools nftables iproute2 curl busybox-extras socat
 RUN mkdir -p /www/cgi-bin && printf '#!/bin/sh\necho; echo "$REMOTE_ADDR"\n' >/www/cgi-bin/ip && chmod +x /www/cgi-bin/ip \
  && head -c 5000000 /dev/zero >/www/big
 F
@@ -45,6 +45,7 @@ up vps --network $P-inet:ip=172.30.1.2 --network $P-web:ip=172.30.3.2 --tmpfs /d
 # unmask: network sysctls are writable in LXC, but Podman masks them.
 up lxc --network $P-inet:ip=172.30.1.3 --network $P-home:ip=192.168.222.3 --security-opt unmask=/proc/sys $IMG sleep 600
 up phone --network $P-inet:ip=172.30.1.4 --sysctl net.ipv6.conf.all.disable_ipv6=0 $IMG sleep 600
+up visitor --network $P-inet:ip=172.30.1.5 $IMG sleep 600
 up service --network $P-home:ip=192.168.222.10 $IMG httpd -f -p 80 -h /www
 up site --network $P-web:ip=172.30.3.10,ip6=fd30:3::10 $IMG httpd -f -p 80 -h /www
 
@@ -87,6 +88,23 @@ check "all traffic: the site sees the address of the VPS (IPv4)" 172.30.3.2 "$(g
 VPS6=$(on vps ip -6 -o addr show scope global | sed -n 's/.*inet6 \(fd30:3:[^/]*\).*/\1/p' | head -1)
 check "all traffic: the site sees the address of the VPS (IPv6)" "$VPS6" "$(get phone 'http://[fd30:3::10]/cgi-bin/ip')"
 check "all traffic: the home network is reachable too" 192.168.222.3 "$(get phone http://192.168.222.10/cgi-bin/ip)"
+
+post /forwards -d name=web -d proto=tcp -d port=8080 -d target=custom -d address=192.168.222.10 -d target_port=80 >/dev/null
+post /forwards -d name=game -d proto=both -d port=27000-27010 -d target=10.8.0.4 >/dev/null
+on phone socat UDP-LISTEN:27005,fork,reuseaddr EXEC:cat &
+sleep 0.5
+udp() { echo hi | on visitor socat -t1 - UDP:172.30.1.2:27005,sourceport=4000,reuseaddr 2>/dev/null || true; }
+check "forwarding: a visitor reaches the home service" 192.168.222.3 "$(get visitor http://172.30.1.2:8080/cgi-bin/ip)"
+check "forwarding: a large file arrives complete" 5000000 "$(on visitor curl -s -m 10 http://172.30.1.2:8080/big | wc -c)"
+check "forwarding: a VPN device can use the public address too" 192.168.222.3 "$(get phone http://172.30.1.2:8080/cgi-bin/ip)"
+check "forwarding: UDP range to a device" hi "$(udp)"
+check "forwarding: other ports stay closed" "unreachable" "$(get visitor http://172.30.1.2:8081/ 1)"
+on vps httpd -p 81 -h /www
+check "forwarding: ports of the server are protected" 422 \
+	"$(post /forwards -o /dev/null -w '%{http_code}' -d name=x -d proto=tcp -d port=81 -d target=10.8.0.4)"
+RULE=$(post / | sed -n 's/.*id="rule-edit-\([A-Z0-9]*\)".*/\1/p' | tail -1)
+post "/forwards/$RULE/enabled" -d enabled=false >/dev/null
+check "forwarding: disabling a rule cuts open connections" "" "$(udp)"
 
 ID=$(post / | sed -n 's/.*id="edit-\([A-Z0-9]*\)".*/\1/p' | head -1)
 post "/peers/$ID/enabled" -d enabled=false >/dev/null

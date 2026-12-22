@@ -53,6 +53,13 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /peers/{id}/reissue", s.reissue)
 	private.HandleFunc("POST /peers/{id}/delete", s.delete)
 
+	private.HandleFunc("GET /forwards/new", s.forwardNew)
+	private.HandleFunc("POST /forwards", s.forwardAdd)
+	private.HandleFunc("GET /forwards/{id}/{dialog}", s.forwardDialog)
+	private.HandleFunc("POST /forwards/{id}/edit", s.forwardEdit)
+	private.HandleFunc("POST /forwards/{id}/enabled", s.forwardEnabled)
+	private.HandleFunc("POST /forwards/{id}/delete", s.forwardDelete)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/{name}", s.static)
 	mux.HandleFunc("GET /healthz", s.healthz)
@@ -248,12 +255,8 @@ func split(s string) []string {
 
 func (s *Server) fail(w http.ResponseWriter, name string, f form, err error) {
 	s.log.Warn("action failed", "form", name, "err", err)
-	code := http.StatusUnprocessableEntity
-	if errors.Is(err, panel.ErrNotFound) {
-		code = http.StatusNotFound
-	}
 	f.Error = err.Error()
-	s.render(w, code, name, f)
+	s.render(w, errorCode(err, http.StatusUnprocessableEntity), name, f)
 }
 
 func (s *Server) createForm(w http.ResponseWriter, r *http.Request) {
@@ -357,11 +360,7 @@ func (s *Server) delete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) simple(w http.ResponseWriter, err error) {
 	if err != nil {
 		s.log.Warn("action failed", "err", err)
-		code := http.StatusInternalServerError
-		if errors.Is(err, panel.ErrNotFound) {
-			code = http.StatusNotFound
-		}
-		http.Error(w, err.Error(), code)
+		http.Error(w, err.Error(), errorCode(err, http.StatusInternalServerError))
 		return
 	}
 	s.done(w)

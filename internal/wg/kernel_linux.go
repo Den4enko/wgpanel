@@ -23,6 +23,17 @@ const routeProtocol netlink.RouteProtocol = 87
 type Linux struct{ Name string }
 
 func (l Linux) Snapshot() (Snapshot, error) {
+	s, err := l.link()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	// Without nftables on the host the VPN still works. If there are rules to set,
+	// applying them reports the reason.
+	s.Forwards, _ = readForwards()
+	return s, nil
+}
+
+func (l Linux) link() (Snapshot, error) {
 	link, err := netlink.LinkByName(l.Name)
 	// errors.As looks for an error of the given type in the chain.
 	var notFound netlink.LinkNotFoundError
@@ -90,6 +101,10 @@ func (l Linux) Apply(a Action) error {
 			return fmt.Errorf("the wireguard module is not loaded on the host (modprobe wireguard): %w", err)
 		}
 		return err
+	}
+
+	if f, ok := a.(SetForwards); ok {
+		return setForwards(l.Name, f)
 	}
 
 	link, err := netlink.LinkByName(l.Name)
