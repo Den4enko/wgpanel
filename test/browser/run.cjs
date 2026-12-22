@@ -71,4 +71,19 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await p.click('#dialog [type=submit]');await wait(()=>document.querySelectorAll('.peer:not(.rule)').length==2);ok(!(await dlg()),'deleted');
  await p.click('#theme');await p.click('#theme');await p.reload();ok(await p.evaluate(()=>getComputedStyle(document.documentElement).colorScheme)=='dark','theme persists');
  ok(await p.$('.peer:nth-child(1) [id^=gateway-]')!=null&&await p.$('.peer:nth-child(2) [id^=gateway-]')==null,'gateway hint only for peer with subnets');ok(!errs.length,'console clean '+JSON.stringify(errs)); await b.close();
+ // Inside the VPN the address is plain http and not localhost, so the browser
+ // sends no Sec-Fetch-* headers and refuses Secure cookies. curl cannot show that.
+ const {spawn}=require('child_process');
+ const srv=require('net').createServer(c=>{const n=spawn('podman',['exec','-i','wgpanel-e2e-phone','nc','10.8.0.1','51821'],{stdio:['pipe','pipe','ignore']});
+  c.on('error',()=>{});n.stdin.on('error',()=>{});c.pipe(n.stdin);n.stdout.pipe(c);c.on('close',()=>n.kill());});
+ await new Promise(r=>srv.listen(0,'127.0.0.1',r));
+ const v=await pp.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-first-run','--host-resolver-rules=MAP 10.8.0.1 127.0.0.1:'+srv.address().port]});
+ const q=await v.newPage();await q.setViewport({width:360,height:740,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+ await q.goto('http://10.8.0.1:51821');ok(!(await q.evaluate(()=>isSecureContext)),'VPN address is not a secure context');
+ await q.type('[name=password]','correct horse');await Promise.all([q.waitForNavigation(),q.click('.btn')]);await sleep(300);
+ await q.screenshot({path:out+'e-vpn.png'});
+ const inside=new URL(q.url()).pathname=='/'&&await q.$('#hero')!=null;ok(inside,'logged in from inside the VPN '+(inside?'':await q.evaluate(()=>document.body.innerText)));
+ if(inside){await q.evaluate(()=>document.querySelector('.rule .switch').click());
+  await q.waitForFunction(()=>document.querySelector('.rule .switch').ariaChecked=='false',{timeout:4000});ok(true,'changes work from inside the VPN');}
+ await v.close();srv.close();
 })().catch(e=>{console.log('FAIL',e);process.exit(1)});

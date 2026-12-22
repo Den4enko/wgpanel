@@ -360,6 +360,14 @@ func TestVPNHandler(t *testing.T) {
 	if w := x.do("GET", "/", nil); w.Code != 200 {
 		t.Errorf("inside the VPN: %d", w.Code)
 	}
+	// Over plain HTTP browsers send no Sec-Fetch-Site: only Origin is left, and
+	// with "no-referrer" even that would be "null" for the login form.
+	for origin, code := range map[string]int{"http://example.com": 303, "http://evil.example": 403, "null": 403} {
+		w := x.do("POST", "/login", url.Values{"password": {password}}, "Origin", origin)
+		if w.Code != code || w.Header().Get("Referrer-Policy") != "same-origin" && code == 303 {
+			t.Errorf("Origin %s: %d %v", origin, w.Code, w.Header())
+		}
+	}
 	x.h = main
 	if w := x.do("GET", "/", nil); w.Code != 303 {
 		t.Errorf("the cookie without Secure must not work outside the VPN: %d", w.Code)

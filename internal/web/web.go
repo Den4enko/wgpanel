@@ -89,7 +89,9 @@ func secureHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
 			"img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		// Not no-referrer: with it browsers send "Origin: null" with forms, and over
+		// plain HTTP, inside the VPN, Origin is all the CSRF check has to go by.
+		h.Set("Referrer-Policy", "same-origin")
 		// For everything except static: a response may contain a private key.
 		h.Set("Cache-Control", "no-store")
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
