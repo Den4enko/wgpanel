@@ -44,6 +44,8 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo modprobe wireguard
+      # Ubuntu's profile matches by path and also confines wg-quick from the Alpine lab containers
+      - run: sudo apparmor_parser -R /etc/apparmor.d/wg-quick
       - run: ./dev.sh ${{ matrix.suite }}
 
   image:

@@ -72,9 +72,9 @@ page=$(post /peers -d name=lxc -d subnets=192.168.222.0/24)
 { echo "$page" | block conf | sed '/^\[Peer\]/,$d'
   echo "$page" | block gateway
   echo "$page" | block conf | sed -n '/^\[Peer\]/,$p'; } | on lxc sh -c 'cat >/etc/wireguard/wg0.conf'
-on lxc wg-quick up wg0 2>&1 | grep -i error || true
+on lxc wg-quick up wg0 2>&1 | grep -iE 'error|denied' || true
 
-connect() { on phone sh -c 'wg-quick down phone 2>/dev/null; cat >/etc/wireguard/phone.conf; wg-quick up phone' 2>&1 | grep -iE 'error|failed' || true; }
+connect() { on phone sh -c 'wg-quick down phone 2>/dev/null; cat >/etc/wireguard/phone.conf; wg-quick up phone' 2>&1 | grep -iE 'error|failed|denied' || true; }
 post /peers -d name=phone | block conf | connect
 check "the phone reaches the home service, source is the gateway" 192.168.222.3 "$(get phone http://192.168.222.10/cgi-bin/ip)"
 check "the VPS itself reaches the home service" 192.168.222.3 "$(get vps http://192.168.222.10/cgi-bin/ip)"
