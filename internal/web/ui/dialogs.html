@@ -1,0 +1,96 @@
+{{define "error"}}{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}{{end}}
+
+{{define "routes"}}
+<label class="radio"><input type="checkbox" name="ipv6"{{if .IPv6}} checked{{end}}><span>IPv6 inside the VPN <small>The device also gets an IPv6 address</small></span></label>
+<label class="field"><span>Networks behind the device</span>
+  <input name="subnets" value="{{.Subnets}}" placeholder="192.168.2.0/24" autocomplete="off" spellcheck="false">
+  <small>For a gateway to a home network. Separate several with commas</small></label>
+<fieldset><legend>What the device sends through the VPN</legend>
+  <label class="radio"><input type="radio" name="route" value="auto"{{if or (eq .Route "auto") (eq .Route "")}} checked{{end}}><span>Only the VPN and networks behind other devices</span></label>
+  <label class="radio"><input type="radio" name="route" value="all"{{if eq .Route "all"}} checked{{end}}><span>All traffic <small>Without IPv6 inside the VPN, IPv6 traffic bypasses it</small></span></label>
+  <label class="radio"><input type="radio" name="route" value="custom"{{if eq .Route "custom"}} checked{{end}}><span>Custom list</span></label>
+  <label class="field custom"><span>AllowedIPs</span>
+    <input name="custom" value="{{.Custom}}" placeholder="10.8.0.0/24, 192.168.2.0/24" autocomplete="off" spellcheck="false"></label>
+</fieldset>
+{{end}}
+
+{{define "create"}}
+<form hx-post="/peers" hx-target="#dialog" hx-disabled-elt="find [type=submit]">
+  <h2 id="dialog-title">New device</h2>
+  <label class="field"><span>Name</span><input name="name" value="{{.Name}}" placeholder="Phone" maxlength="64" required autofocus autocomplete="off"></label>
+  <details{{if or .Address .Subnets .Custom .IPv6}} open{{end}}><summary>Advanced</summary>
+    <label class="field"><span>VPN IP address</span>
+      <input name="address" value="{{.Address}}" placeholder="Next free in {{.View.Server.Subnet}}" autocomplete="off" spellcheck="false" inputmode="decimal"></label>
+    {{template "routes" .}}
+  </details>
+  {{template "error" .}}
+  <div class="actions end"><button class="btn text" type="button" data-close>Cancel</button><button class="btn filled" type="submit">Create</button></div>
+</form>
+{{end}}
+
+{{define "edit"}}
+<form hx-post="/peers/{{.Peer.ID}}/edit" hx-target="#dialog" hx-disabled-elt="find [type=submit]">
+  <h2 id="dialog-title">Edit “{{.Peer.Name}}”</h2>
+  <label class="field"><span>Name</span><input name="name" value="{{.Name}}" maxlength="64" required autocomplete="off"></label>
+  {{template "routes" .}}
+  {{template "error" .}}
+  <div class="actions end"><button class="btn text" type="button" data-close>Cancel</button><button class="btn filled" type="submit">Save</button></div>
+</form>
+{{end}}
+
+{{define "reissue"}}
+<form hx-post="/peers/{{.Peer.ID}}/reissue" hx-target="#dialog" hx-disabled-elt="find [type=submit]">
+  <h2 id="dialog-title">Reissue the key for “{{.Peer.Name}}”?</h2>
+  <p>The old config stops working immediately, and the device stays offline until it gets the new one. The name, IP and networks are kept.</p>
+  {{template "error" .}}
+  <div class="actions end"><button class="btn text" type="button" data-close autofocus>Cancel</button><button class="btn filled" type="submit">Reissue</button></div>
+</form>
+{{end}}
+
+{{define "delete"}}
+<form hx-post="/peers/{{.Peer.ID}}/delete" hx-target="#main" hx-disabled-elt="find [type=submit]">
+  <h2 id="dialog-title">Delete “{{.Peer.Name}}”?</h2>
+  <p>The device loses access to the VPN immediately{{if .Peer.Subnets}}, and the networks {{prefixes .Peer.Subnets}} become unreachable for the others{{end}}. It can only come back with a new config.</p>
+  <div class="actions end"><button class="btn text" type="button" data-close autofocus>Cancel</button><button class="btn danger" type="submit">Delete</button></div>
+</form>
+{{end}}
+
+{{define "settings"}}
+<form hx-post="/settings" hx-target="#dialog" hx-disabled-elt="find [type=submit]">
+  <h2 id="dialog-title">Server settings</h2>
+  <label class="field"><span>Public address</span><input name="endpoint" value="{{.Endpoint}}" placeholder="vpn.example.com" required autocomplete="off" spellcheck="false" autocapitalize="off">
+    <small>Domain or IP of this server, without a port</small></label>
+  <label class="field"><span>UDP port</span><input name="port" value="{{.Port}}" required inputmode="numeric" autocomplete="off">
+    <small>The same port must be open in host.nft and at your hosting provider</small></label>
+  <label class="field"><span>DNS for devices</span><input name="dns" value="{{.DNS}}" placeholder="Leave unchanged" autocomplete="off" spellcheck="false"></label>
+  <p class="hint">Configs already on devices are not updated. The panel shows what to change in them.</p>
+  {{template "error" .}}
+  <div class="actions end"><button class="btn text" type="button" data-close>Cancel</button><button class="btn filled" type="submit">Save</button></div>
+</form>
+{{end}}
+
+{{define "gateway"}}<details><summary>Set up a Linux gateway</summary>
+<p>Save the config on the gateway as <code>/etc/wireguard/wg0.conf</code> and add to the <code>[Interface]</code>:</p>
+<pre id="{{.}}">PostUp = sysctl -qw net.ipv4.ip_forward=1
+PostUp = nft 'table ip wgpanel { chain post { type nat hook postrouting priority srcnat; iifname "%i" oifname != "%i" masquerade; }; }'
+PostDown = nft delete table ip wgpanel
+</pre>
+<p><button class="btn tonal" type="button" data-copy="#{{.}}">Copy lines</button></p>
+<p>Then run <code>systemctl enable --now wg-quick@wg0</code>. The wireguard-tools and nftables packages are required.</p>
+</details>{{end}}
+
+{{define "config"}}
+<div class="config" data-locked>
+  <h2 id="dialog-title" tabindex="-1" autofocus>Config for “{{.Config.PeerName}}”</h2>
+  {{if .QR}}{{.QR}}{{else}}<p class="notice">The config is too long for a QR code, download the file.</p>{{end}}
+  <p class="warn"><strong>Save it now.</strong> The private key is not stored, so this config cannot be opened again.</p>
+  <div class="actions">
+    <a class="btn tonal" href="{{.Download}}" download="{{.Config.FileName}}">Download .conf</a>
+    <button class="btn tonal" type="button" data-copy="#conf">Copy</button>
+  </div>
+  {{if .Config.Gateway}}{{template "gateway" "gateway"}}{{end}}
+  <details><summary>Show text</summary><pre id="conf">{{.Config.Text}}</pre></details>
+  <button class="btn filled big" type="button" data-close>I have saved it</button>
+</div>
+<main id="main" hx-swap-oob="innerHTML">{{template "main" .View}}</main>
+{{end}}

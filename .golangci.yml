@@ -1,0 +1,29 @@
+version: "2"
+linters:
+  # standard (errcheck, govet, ineffassign, staticcheck, unused) plus security and correctness
+  enable:
+    - gosec
+    - bodyclose
+    - errorlint
+    - misspell
+    - unconvert
+  settings:
+    errcheck:
+      # Writes to a response or a closed body: nothing useful to do on error
+      exclude-functions:
+        - (net/http.ResponseWriter).Write
+        - (io.Closer).Close
+        - os.Remove
+    gosec:
+      excludes:
+        - G104 # unhandled errors: errcheck covers it
+        - G304 # files are read from paths in the operator's own config, not from requests
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [errcheck, gosec, bodyclose]
+formatters:
+  enable:
+    - gofmt

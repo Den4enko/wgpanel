@@ -1,0 +1,18 @@
+{{template "head"}}</head>
+<body class="login">
+<main>
+  <h1>wgpanel</h1>
+  {{if .NoPassword}}
+  <div class="notice"><p>No password is set yet. Run on the server:</p>
+  <p><code>podman exec -it systemd-wgpanel /wgpanel passwd</code></p>
+  <p>Then reload the page.</p></div>
+  {{else}}
+  <form method="post" action="/login">
+    <label class="field"><span>Password</span>
+      <input type="password" name="password" autocomplete="current-password" required autofocus{{if .Error}} aria-invalid="true" aria-describedby="error"{{end}}></label>
+    {{with .Error}}<p class="error" id="error" role="alert">{{.}}</p>{{end}}
+    <button class="btn filled big">Log in</button>
+  </form>
+  {{end}}
+</main>
+</body></html>

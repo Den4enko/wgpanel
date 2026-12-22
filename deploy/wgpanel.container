@@ -1,0 +1,25 @@
+# Quadlet for rootful Podman: /etc/containers/systemd/wgpanel.container
+
+[Unit]
+Description=wgpanel, WireGuard control panel
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=ghcr.io/den4enko/wgpanel:latest
+AutoUpdate=registry
+# Host network: wg0 belongs to the host and survives container restarts.
+Network=host
+DropCapability=all
+AddCapability=NET_ADMIN
+NoNewPrivileges=true
+ReadOnly=true
+Volume=/var/lib/wgpanel:/data:Z
+Environment=LISTEN=127.0.0.1:51821
+Environment=GOMEMLIMIT=24MiB
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

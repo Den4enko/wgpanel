@@ -1,0 +1,84 @@
+{{template "head"}}<meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"historyCacheSize":0,"defaultSettleDelay":0,"selfRequestsOnly":true,"responseHandling":[{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"...","swap":false,"error":true}]}'>
+<script src="{{asset "htmx.min.js"}}" defer></script>
+</head>
+<body>
+{{template "icons"}}
+<header class="bar">
+  <span class="brand">wgpanel</span>
+  <button class="icon-btn" id="theme" type="button" aria-label="Change theme" title="Change theme"><svg><use href="#i-theme"/></svg></button>
+  <button class="icon-btn" type="button" aria-label="Server settings" title="Server settings" hx-get="/settings" hx-target="#dialog"><svg><use href="#i-settings"/></svg></button>
+  <form method="post" action="/logout"><button class="icon-btn" aria-label="Log out" title="Log out"><svg><use href="#i-logout"/></svg></button></form>
+</header>
+<main id="main">{{template "main" .}}</main>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="alert" popover="manual"></div>
+<noscript><p class="notice">The panel needs JavaScript.</p></noscript>
+</body></html>
+
+{{define "main"}}
+{{if .Peers}}<section class="hero{{if .Online}} live{{end}}" id="hero">{{template "hero" .}}</section>{{end}}
+{{range .Warnings}}<p class="notice bad">Not everything was set up: {{.}}</p>{{end}}
+{{if not .Server.Endpoint}}<div class="notice"><p>Enter the server's public address: device configs cannot be built without it.</p>
+<button class="btn tonal" type="button" hx-get="/settings" hx-target="#dialog">Enter address</button></div>{{end}}
+{{if .Peers}}
+<h2>Devices</h2>
+<ul class="peers">{{range .Peers}}{{template "peer" .}}{{end}}</ul>
+<button class="fab" type="button" id="add" hx-get="/peers/new" hx-target="#dialog"><svg aria-hidden="true"><use href="#i-add"/></svg>Add</button>
+{{else}}
+<section class="empty">
+  <svg aria-hidden="true"><use href="#i-on"/></svg>
+  <h2>No devices yet</h2>
+  <p>Add a phone or a laptop and scan the QR code.</p>
+  <button class="btn filled big" type="button" id="add" hx-get="/peers/new" hx-target="#dialog">Add the first one</button>
+</section>
+{{end}}
+{{end}}
+
+{{define "hero"}}
+<h1><b>{{.Online}}</b> of {{len .Peers}} online</h1>
+<dl>
+  <div><dt>Received</dt><dd>{{bytes .Rx}}</dd></div>
+  <div><dt>Sent</dt><dd>{{bytes .Tx}}</dd></div>
+  <div class="server"><dt>Server</dt><dd>{{if .KernelError}}<span class="error">wg0 is not responding</span>{{else}}wg0 is up, port {{.Server.Port}}{{end}}</dd></div>
+</dl>
+{{end}}
+
+{{define "peer-icon"}}{{if not .Enabled}}<svg class="st-disabled"><use href="#i-disabled"/></svg>{{else if .Online}}<svg class="st-on"><use href="#i-on"/></svg>{{else}}<svg class="st-off"><use href="#i-off"/></svg>{{end}}{{end}}
+
+{{define "peer-meta"}}<span class="state">{{if not .Enabled}}Disabled{{else if .Online}}Online{{else}}Offline{{end}}</span>{{if .Enabled}}<span>{{ago .LastHandshake}}</span><span class="num">↓ {{bytes .Rx}} ↑ {{bytes .Tx}}</span>{{end}}{{if .Outdated}}<span class="chip">config outdated</span>{{end}}{{end}}
+
+{{define "peer"}}
+<li class="peer" id="peer-{{.ID}}">
+  <div class="row">
+    <button class="head" type="button" id="head-{{.ID}}" aria-expanded="false" aria-controls="body-{{.ID}}">
+      <span class="status" id="icon-{{.ID}}" aria-hidden="true">{{template "peer-icon" .}}</span>
+      <span class="title"><strong>{{.Name}}</strong> <span class="mono">{{.Address}}</span></span>
+      <span class="meta" id="meta-{{.ID}}">{{template "peer-meta" .}}</span>
+      <svg class="more" aria-hidden="true"><use href="#i-more"/></svg>
+    </button>
+    <button class="switch" type="button" role="switch" id="switch-{{.ID}}" aria-checked="{{.Enabled}}" aria-label="Enable {{.Name}}"
+      hx-post="/peers/{{.ID}}/enabled" hx-vals='{"enabled":"{{not .Enabled}}"}' hx-target="#main" hx-disabled-elt="this"></button>
+  </div>
+  <div class="body" id="body-{{.ID}}"><div>
+    {{if .Outdated}}<div class="notice"><p>The settings changed after this config was issued. Edit it on the device or reissue the key:</p>
+      {{range .Outdated}}<p><code>{{.}}</code></p>{{end}}
+      <button class="btn tonal" type="button" hx-post="/peers/{{.ID}}/updated" hx-target="#main">Already updated</button></div>{{end}}
+    <dl class="details">
+      {{if .Address6.IsValid}}<dt>IPv6</dt><dd class="mono">{{.Address6}}</dd>{{end}}
+      <dt>Networks behind the device</dt><dd class="mono">{{if .Subnets}}{{prefixes .Subnets}}{{else}}none{{end}}</dd>
+      <dt>Public key</dt><dd class="mono">{{.PublicKey}}</dd>
+    </dl>
+    {{if .Subnets}}{{template "gateway" (print "gateway-" .ID)}}{{end}}
+    <div class="actions">
+      <button class="btn tonal" type="button" id="edit-{{.ID}}" hx-get="/peers/{{.ID}}/edit" hx-target="#dialog">Edit</button>
+      <button class="btn tonal" type="button" id="reissue-{{.ID}}" hx-get="/peers/{{.ID}}/reissue" hx-target="#dialog">Reissue key</button>
+      <button class="btn danger" type="button" id="delete-{{.ID}}" hx-get="/peers/{{.ID}}/delete" hx-target="#dialog">Delete</button>
+    </div>
+  </div></div>
+</li>
+{{end}}
+
+{{define "status"}}<section class="hero{{if .Online}} live{{end}}" id="hero" hx-swap-oob="true">{{template "hero" .}}</section>
+{{range .Peers}}<span class="status" id="icon-{{.ID}}" aria-hidden="true" hx-swap-oob="true">{{template "peer-icon" .}}</span>
+<span class="meta" id="meta-{{.ID}}" hx-swap-oob="true">{{template "peer-meta" .}}</span>
+{{end}}{{end}}

@@ -1,0 +1,38 @@
+#!/usr/sbin/nft -f
+# Host rules for wgpanel. Port 51820 has to match the port in the panel.
+# The input chain drops everything that is not listed: check the SSH port first.
+#
+# A separate table instead of flush ruleset, to keep the rules made by Podman. The
+# empty declaration before delete is for the first run, when there is no table yet.
+table inet wgpanel_host
+delete table inet wgpanel_host
+
+table inet wgpanel_host {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		ct state established,related accept
+		ct state invalid drop
+		iifname "lo" accept
+		meta l4proto { icmp, ipv6-icmp } accept
+		udp dport 546 accept
+		tcp dport { 22, 80, 443 } accept
+		udp dport { 443, 51820 } accept
+		iifname "podman*" meta l4proto { tcp, udp } th dport 53 accept
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		oifname "wg0" tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu
+		iifname "wg0" tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu
+		ct state established,related accept
+		iifname "wg0" accept
+		iifname "podman*" oifname "wg0" accept
+		oifname "wg0" drop
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		# By interface rather than by subnet: covers both IPv4 and IPv6.
+		iifname "wg0" oifname != "wg0" masquerade
+	}
+}

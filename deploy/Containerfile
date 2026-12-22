@@ -1,0 +1,16 @@
+# Build from the project root: podman build -f deploy/Containerfile -t wgpanel .
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-trixie AS build
+WORKDIR /src
+# Dependencies in a layer of their own: code changes do not download them again.
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w" -buildvcs=false -o /out/wgpanel ./cmd/wgpanel
+
+# A single file: no shell, no libc, no packages to update.
+FROM scratch
+COPY --from=build /out/wgpanel /wgpanel
+ENTRYPOINT ["/wgpanel"]
+CMD ["serve"]
