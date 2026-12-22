@@ -17,9 +17,21 @@ ReadOnly=true
 Volume=/var/lib/wgpanel:/data:Z
 Environment=LISTEN=127.0.0.1:51821
 Environment=GOMEMLIMIT=24MiB
+# The service counts as started once the panel is healthy. If a new image does not
+# get there, podman auto-update goes back to the previous one.
+Notify=healthy
+HealthCmd=["/wgpanel", "healthcheck"]
+HealthStartupCmd=["/wgpanel", "healthcheck"]
+HealthStartupInterval=2s
+HealthStartupRetries=15
+HealthInterval=5m
+HealthTimeout=10s
+HealthRetries=2
+HealthOnFailure=kill
 
 [Service]
 Restart=always
+TimeoutStartSec=90
 
 [Install]
 WantedBy=multi-user.target

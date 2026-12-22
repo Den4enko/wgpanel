@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"html"
 	"log/slog"
 	"net/http"
@@ -22,12 +23,12 @@ import (
 	"github.com/Den4enko/wgpanel/internal/wg"
 )
 
-type fakeKernel struct{}
+type fakeKernel struct{ err error }
 
-func (fakeKernel) Snapshot() (wg.Snapshot, error)           { return wg.Snapshot{}, nil }
-func (fakeKernel) Apply(wg.Action) error                    { return nil }
-func (fakeKernel) DeleteLink() error                        { return nil }
-func (fakeKernel) Stats() (map[wgtypes.Key]wg.Stats, error) { return nil, nil }
+func (*fakeKernel) Snapshot() (wg.Snapshot, error)             { return wg.Snapshot{}, nil }
+func (*fakeKernel) Apply(wg.Action) error                      { return nil }
+func (*fakeKernel) DeleteLink() error                          { return nil }
+func (k *fakeKernel) Stats() (map[wgtypes.Key]wg.Stats, error) { return nil, k.err }
 
 const password = "correct horse"
 
@@ -38,11 +39,12 @@ type site struct {
 	dir string
 	log bytes.Buffer
 	c   *http.Cookie
+	k   *fakeKernel
 }
 
 func newSite(t *testing.T) *site {
 	t.Helper()
-	x := &site{t: t, dir: t.TempDir()}
+	x := &site{t: t, dir: t.TempDir(), k: &fakeKernel{}}
 	state, err := store.New(netip.MustParsePrefix("10.8.0.1/24"), 51820, 1420)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +54,7 @@ func newSite(t *testing.T) *site {
 	if err := store.Save(statePath, state); err != nil {
 		t.Fatal(err)
 	}
-	p, _, err := panel.Open(statePath, fakeKernel{}, state)
+	p, _, err := panel.Open(statePath, x.k, state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,5 +279,20 @@ func TestFormat(t *testing.T) {
 		if got := formatBytes(n); got != want {
 			t.Errorf("%d: %q, want %q", n, got, want)
 		}
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	x := newSite(t) // no login and no password set
+	if w := x.do("GET", "/healthz", nil); w.Code != 200 {
+		t.Errorf("healthy: %d", w.Code)
+	}
+	if x.s.tmpl.t != nil {
+		t.Error("the check loaded the templates")
+	}
+	x.k.err = errors.New("secret detail")
+	w := x.do("GET", "/healthz", nil)
+	if w.Code != 503 || strings.Contains(w.Body.String(), "secret") {
+		t.Errorf("unhealthy: %d %s", w.Code, w.Body)
 	}
 }

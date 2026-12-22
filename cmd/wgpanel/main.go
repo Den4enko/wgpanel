@@ -29,13 +29,15 @@ import (
 )
 
 const (
-	ifaceName = "wg0"
+	ifaceName     = "wg0"
+	defaultListen = "127.0.0.1:51821"
 
 	usage = `Usage: wgpanel <command>
 
-  serve      bring wg0 to the state file and run until SIGTERM
-  passwd     set the password for the panel
-  teardown   remove wg0 with its peers and routes (the state file is kept)
+  serve        bring wg0 to the state file and run until SIGTERM
+  passwd       set the password for the panel
+  healthcheck  check a running panel, exit code 0 if it is healthy
+  teardown     remove wg0 with its peers and routes (the state file is kept)
 
 Environment variables:
   DATA_DIR     data directory (/data)
@@ -72,6 +74,8 @@ func run(args []string) error {
 		return serve(statePath, passwordPath, kernel)
 	case "passwd":
 		return passwd(passwordPath)
+	case "healthcheck":
+		return healthcheck(env("LISTEN", defaultListen))
 	case "teardown":
 		return teardown(statePath, kernel)
 	case "help", "-h", "--help":
@@ -105,7 +109,7 @@ func serve(statePath, passwordPath string, kernel wg.Kernel) error {
 
 	// The port is taken before reporting readiness. The tunnel is already up by
 	// now, so an error in the web part does not affect it.
-	listener, err := net.Listen("tcp", env("LISTEN", "127.0.0.1:51821"))
+	listener, err := net.Listen("tcp", env("LISTEN", defaultListen))
 	if err != nil {
 		return fmt.Errorf("web panel: %w", err)
 	}
@@ -141,6 +145,21 @@ func serve(statePath, passwordPath string, kernel wg.Kernel) error {
 			return srv.Shutdown(timeout)
 		}
 	}
+}
+
+// healthcheck asks the running panel. The image has no shell or curl, so the
+// binary has to do it itself. Dialing 0.0.0.0 or [::] reaches the local host.
+func healthcheck(listen string) error {
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("http://" + listen + "/healthz")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unhealthy: %s", resp.Status)
+	}
+	return nil
 }
 
 func passwd(path string) error {

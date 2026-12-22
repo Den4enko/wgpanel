@@ -72,6 +72,14 @@ func (p *Panel) View(now time.Time) View {
 	return v
 }
 
+// Healthy reports whether the interface is there and can be read.
+func (p *Panel) Healthy() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, err := p.kernel.Stats()
+	return err
+}
+
 // Peer returns a single peer for a form.
 func (v View) Peer(id string) (PeerView, error) {
 	for _, p := range v.Peers {

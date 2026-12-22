@@ -7,6 +7,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -54,6 +55,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/{name}", s.static)
+	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /logout", s.logout)
@@ -91,6 +93,18 @@ func (s *Server) requireLogin(next http.Handler) http.Handler {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 		}
 	})
+}
+
+// healthz is polled by the container's health check. It does not touch the
+// templates, otherwise the UI would never be unloaded. It needs no login, so the
+// reason for a failure only goes to the log.
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	if err := s.panel.Healthy(); err != nil {
+		s.log.Error("unhealthy", "err", err)
+		http.Error(w, "unhealthy", http.StatusServiceUnavailable)
+		return
+	}
+	_, _ = io.WriteString(w, "ok\n")
 }
 
 // --- login ---

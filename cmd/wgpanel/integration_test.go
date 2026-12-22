@@ -274,7 +274,16 @@ func ping(conn net.Conn, seq byte) bool {
 func TestLifecycle(t *testing.T) {
 	h := newHost(t)
 
+	h.runFail("healthcheck") // nothing is running yet
 	p := h.start()
+	if out, err := exec.Command(binary, "healthcheck").CombinedOutput(); err != nil {
+		t.Errorf("a running panel is unhealthy: %v\n%s", err, out)
+	}
+	must(t, h.k.DeleteLink())
+	h.runFail("healthcheck") // the panel responds, but wg0 is gone
+	p.stop(t, syscall.SIGTERM)
+
+	p = h.start()
 	p.stop(t, syscall.SIGTERM)
 	first := h.snapshot()
 	if !first.Exists || !first.Up || first.ListenPort != 51820 || first.MTU != 1420 {

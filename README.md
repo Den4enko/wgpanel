@@ -62,6 +62,9 @@ loading it.
 
 `wgpanel teardown` removes the interface and keeps the state file.
 
+To install updates automatically, run `systemctl enable --now podman-auto-update.timer`. If a new
+version does not become healthy, Podman goes back to the previous one.
+
 ## Development
 
 Only Podman is needed; the last three also need the `wireguard` module, and `browser` needs Node.js
